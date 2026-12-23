@@ -1,56 +1,90 @@
-import asyncio
-import edge_tts
-import arabic_reshaper
-from bidi.algorithm import get_display
-from moviepy.editor import ColorClip, TextClip, CompositeVideoClip, AudioFileClip
+import os
+import subprocess
+from faster_whisper import WhisperModel
 
-# النص الذي سيتم نطقه وعرضه (تقدر تغيره لأي نص تبيه)
-RAW_TEXT = "مرحباً بك في نظام صناعة الفيديوهات التلقائي! تم إنشاء هذا الفيديو والصوت بالكامل عبر جيت هب."
+youtube_url = os.environ.get("YOUTUBE_URL")
+start_time = os.environ.get("START_TIME", "00:00:00")
+duration = os.environ.get("DURATION", "45")
 
-# 1. توليد الصوت بالذكاء الاصطناعي (صوت عربي سعودي)
-VOICE = "ar-SA-HamedNeural"
-AUDIO_FILE = "voice.mp3"
+# 1. تحميل المقطع المطلوب فقط من يوتيوب
+print("Downloading clip...")
+subprocess.run([
+    "yt-dlp",
+    "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+    "--download-sections", f"*{start_time}-inf",
+    "-o", "raw.mp4",
+    youtube_url
+], check=True)
 
-async def generate_voice():
-    communicate = edge_tts.Communicate(RAW_TEXT, VOICE)
-    await communicate.save(AUDIO_FILE)
+# قص المدة المطلوبة بدقة
+subprocess.run([
+    "ffmpeg", "-y", "-i", "raw.mp4",
+    "-t", str(duration),
+    "-c:v", "libx264", "-c:a", "aac",
+    "clip.mp4"
+], check=True)
 
-asyncio.run(generate_voice())
+# 2. تفريغ الكلام العربي بتوقيت كل كلمة
+print("Transcribing audio...")
+model = WhisperModel("small", device="cpu", compute_type="int8")
+segments, _ = model.transcribe("clip.mp4", language="ar", word_timestamps=True)
 
-# 2. تجهيز النص العربي لكي يظهر بشكل صحيح (غير مقطع ولا مقلوب)
-import textwrap
+# 3. إنشاء ملف ترجمة ASS (ستايل كلاود: أبيض + الكلمة المنطوقة بالأخضر)
+def fmt_time(seconds):
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    cs = int((seconds - int(seconds)) * 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
-lines = textwrap.wrap(RAW_TEXT, width=28)
-bidi_text = "\n".join(get_display(arabic_reshaper.reshape(line)) for line in lines)
-# 3. تحميل الصوت لمعرفة مدة الفيديو تلقائياً
-audio = AudioFileClip(AUDIO_FILE)
-duration = audio.duration + 0.5  # إضافة نصف ثانية في النهاية
+ass_header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
 
-# إعدادات الفيديو العمودي (تيك توك / يوتيوب شورتس)
-width, height = 1080, 1920
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Noto Sans Arabic,78,&H00FFFFFF,&H0000FF00,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,260,1
 
-# خلفية داكنة أنيقة
-bg = ColorClip(size=(width, height), color=(18, 22, 38), duration=duration)
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
 
-# إنشاء النص مع تأثير دخول وخروج ناعم (Fade)
-txt = TextClip(
-    bidi_text,
-    fontsize=65,
-    color="white",
-    font="Noto-Sans-Arabic-Bold",
-    method="caption",
-    size=(width - 140, None),
-    align="center"
-).set_duration(duration).crossfadein(0.8).crossfadeout(0.8)
+events = []
+for segment in segments:
+    words = [w for w in (segment.words or []) if w.word.strip()]
+    # تقسيم الكلام إلى مجموعات من 3 كلمات لتظهر بشكل مريح مثل الفيديو
+    chunk_size = 3
+    for i in range(0, len(words), chunk_size):
+        chunk = words[i:i + chunk_size]
+        for idx, active in enumerate(chunk):
+            parts = []
+            for j, w in enumerate(chunk):
+                text = w.word.strip()
+                if j == idx:
+                    # تلوين الكلمة الحالية بالأخضر
+                    parts.append(f"{{\\c&H0000E600&}}{text}{{\\c&H00FFFFFF&}}")
+                else:
+                    parts.append(text)
+            line = " ".join(parts)
+            events.append(f"Dialogue: 0,{fmt_time(active.start)},{fmt_time(active.end)},Default,,0,0,0,,{line}")
 
-# حركة بسيطة للنص (يرتفع قليلاً إلى المنتصف)
-txt = txt.set_position(lambda t: ("center", int(height / 2 - 40 - min(t * 15, 20))))
+with open("subs.ass", "w", encoding="utf-8") as f:
+    f.write(ass_header + "\n".join(events))
 
-# دمج الخلفية والنص والصوت وتصدير الفيديو
-video = CompositeVideoClip([bg, txt]).set_audio(audio)
-video.write_videofile(
-    "output.mp4",
-    fps=24,
-    codec="libx264",
-    audio_codec="aac"
+# 4. تحويل الفيديو إلى عمودي (9:16) مع خلفية ضبابية ودمج الكابشن
+print("Rendering final video...")
+vf_filter = (
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5[bg];"
+    "[0:v]scale=1080:-2[fg];"
+    "[bg][fg]overlay=(W-w)/2:(H-h)/2,ass=subs.ass"
 )
+
+subprocess.run([
+    "ffmpeg", "-y", "-i", "clip.mp4",
+    "-filter_complex", vf_filter,
+    "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+    "-c:a", "aac", "-b:a", "128k",
+    "output.mp4"
+], check=True)
+print("Done!")
