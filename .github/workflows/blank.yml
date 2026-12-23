@@ -31,11 +31,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Deno (for YouTube)
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core
-          pip install yt-dlp faster-whisper
+          pip install -U "yt-dlp[default]" faster-whisper
 
       - name: Create cookies file
         env:
