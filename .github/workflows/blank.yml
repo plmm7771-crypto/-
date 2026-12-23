@@ -21,9 +21,9 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y imagemagick ffmpeg
+          sudo apt-get install -y imagemagick ffmpeg fonts-noto-core
           sudo find /etc -name "policy.xml" -path "*ImageMagick*" -exec sed -i 's/none/read,write/g' {} + || true
-          pip install moviepy==1.0.3
+          pip install moviepy==1.0.3 edge-tts arabic-reshaper python-bidi
 
       - name: Run script
         run: python make_video.py
@@ -32,4 +32,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: auto-video-output
-          path: output.mp4
+          path: output.mp4 
