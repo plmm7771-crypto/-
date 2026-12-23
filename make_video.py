@@ -1,4 +1,4 @@
- import asyncio
+import asyncio
 import edge_tts
 import arabic_reshaper
 from bidi.algorithm import get_display
