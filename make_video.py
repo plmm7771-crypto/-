@@ -3,26 +3,31 @@ import subprocess
 from faster_whisper import WhisperModel
 
 youtube_url = os.environ.get("YOUTUBE_URL")
-start_time = os.environ.get("START_TIME", "00:00:00")
-duration = os.environ.get("DURATION", "45")
+start_time = os.environ.get("START_TIME", "00:02:06")
+duration = int(os.environ.get("DURATION", "45"))
 
-# 1. تحميل المقطع المطلوب فقط من يوتيوب باستخدام الكوكيز
-print("Downloading clip...")
+# تحويل وقت البداية إلى ثواني وحساب وقت النهاية بدقة
+parts = [int(p) for p in start_time.split(":")]
+if len(parts) == 3:
+    start_sec = parts[0] * 3600 + parts[1] * 60 + parts[2]
+elif len(parts) == 2:
+    start_sec = parts[0] * 60 + parts[1]
+else:
+    start_sec = parts[0]
+
+end_sec = start_sec + duration
+
+# 1. تحميل المقطع المطلوب فقط (مثلاً 45 ثانية) بدلاً من الحلقة كاملة
+print(f"Downloading clip from {start_sec}s to {end_sec}s...")
 subprocess.run([
     "yt-dlp",
     "--cookies", "cookies.txt",
     "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-    "--download-sections", f"*{start_time}-inf",
-    "-o", "raw.mp4",
+    "--download-sections", f"*{start_sec}-{end_sec}",
+    "--force-keyframes-at-cuts",
+    "--merge-output-format", "mp4",
+    "-o", "clip.mp4",
     youtube_url
-], check=True)
-
-# قص المدة المطلوبة بدقة
-subprocess.run([
-    "ffmpeg", "-y", "-i", "raw.mp4",
-    "-t", str(duration),
-    "-c:v", "libx264", "-c:a", "aac",
-    "clip.mp4"
 ], check=True)
 
 # 2. تفريغ الكلام العربي بتوقيت كل كلمة
@@ -58,14 +63,14 @@ for segment in segments:
     for i in range(0, len(words), chunk_size):
         chunk = words[i:i + chunk_size]
         for idx, active in enumerate(chunk):
-            parts = []
+            parts_txt = []
             for j, w in enumerate(chunk):
                 text = w.word.strip()
                 if j == idx:
-                    parts.append(f"{{\\c&H0000E600&}}{text}{{\\c&H00FFFFFF&}}")
+                    parts_txt.append(f"{{\\c&H0000E600&}}{text}{{\\c&H00FFFFFF&}}")
                 else:
-                    parts.append(text)
-            line = " ".join(parts)
+                    parts_txt.append(text)
+            line = " ".join(parts_txt)
             events.append(f"Dialogue: 0,{fmt_time(active.start)},{fmt_time(active.end)},Default,,0,0,0,,{line}")
 
 with open("subs.ass", "w", encoding="utf-8") as f:
