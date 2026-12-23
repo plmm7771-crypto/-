@@ -18,9 +18,10 @@ async def generate_voice():
 asyncio.run(generate_voice())
 
 # 2. تجهيز النص العربي لكي يظهر بشكل صحيح (غير مقطع ولا مقلوب)
-reshaped_text = arabic_reshaper.reshape(RAW_TEXT)
-bidi_text = get_display(reshaped_text)
+import textwrap
 
+lines = textwrap.wrap(RAW_TEXT, width=28)
+bidi_text = "\n".join(get_display(arabic_reshaper.reshape(line)) for line in lines)
 # 3. تحميل الصوت لمعرفة مدة الفيديو تلقائياً
 audio = AudioFileClip(AUDIO_FILE)
 duration = audio.duration + 0.5  # إضافة نصف ثانية في النهاية
