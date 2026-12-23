@@ -1,23 +1,55 @@
-from moviepy.editor import ColorClip, TextClip, CompositeVideoClip
+ import asyncio
+import edge_tts
+import arabic_reshaper
+from bidi.algorithm import get_display
+from moviepy.editor import ColorClip, TextClip, CompositeVideoClip, AudioFileClip
+
+# النص الذي سيتم نطقه وعرضه (تقدر تغيره لأي نص تبيه)
+RAW_TEXT = "مرحباً بك في نظام صناعة الفيديوهات التلقائي! تم إنشاء هذا الفيديو والصوت بالكامل عبر جيت هب."
+
+# 1. توليد الصوت بالذكاء الاصطناعي (صوت عربي سعودي)
+VOICE = "ar-SA-HamedNeural"
+AUDIO_FILE = "voice.mp3"
+
+async def generate_voice():
+    communicate = edge_tts.Communicate(RAW_TEXT, VOICE)
+    await communicate.save(AUDIO_FILE)
+
+asyncio.run(generate_voice())
+
+# 2. تجهيز النص العربي لكي يظهر بشكل صحيح (غير مقطع ولا مقلوب)
+reshaped_text = arabic_reshaper.reshape(RAW_TEXT)
+bidi_text = get_display(reshaped_text)
+
+# 3. تحميل الصوت لمعرفة مدة الفيديو تلقائياً
+audio = AudioFileClip(AUDIO_FILE)
+duration = audio.duration + 0.5  # إضافة نصف ثانية في النهاية
 
 # إعدادات الفيديو العمودي (تيك توك / يوتيوب شورتس)
 width, height = 1080, 1920
-duration = 5  # المدة بالثواني
 
-# خلفية الفيديو
-bg = ColorClip(size=(width, height), color=(20, 20, 35), duration=duration)
+# خلفية داكنة أنيقة
+bg = ColorClip(size=(width, height), color=(18, 22, 38), duration=duration)
 
-# النص الذي يظهر في منتصف الفيديو
+# إنشاء النص مع تأثير دخول وخروج ناعم (Fade)
 txt = TextClip(
-    "Hello from GitHub!\nAuto Video Test",
-    fontsize=70,
+    bidi_text,
+    fontsize=65,
     color="white",
-    font="DejaVu-Sans",
+    font="Noto-Sans-Arabic-Bold",
     method="caption",
-    size=(width - 120, None),
+    size=(width - 140, None),
     align="center"
-).set_position("center").set_duration(duration)
+).set_duration(duration).crossfadein(0.8).crossfadeout(0.8)
 
-# دمج الخلفية والنص وتصدير الفيديو
-video = CompositeVideoClip([bg, txt])
-video.write_videofile("output.mp4", fps=24, codec="libx264", audio=False)
+# حركة بسيطة للنص (يرتفع قليلاً إلى المنتصف)
+txt = txt.set_position(lambda t: ("center", int(height / 2 - 40 - min(t * 15, 20))))
+
+# دمج الخلفية والنص والصوت وتصدير الفيديو
+video = CompositeVideoClip([bg, txt]).set_audio(audio)
+video.write_videofile(
+    "output.mp4",
+    fps=24,
+    codec="libx264",
+    audio_codec="aac"
+)
