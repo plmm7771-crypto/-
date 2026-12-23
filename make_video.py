@@ -6,10 +6,11 @@ youtube_url = os.environ.get("YOUTUBE_URL")
 start_time = os.environ.get("START_TIME", "00:00:00")
 duration = os.environ.get("DURATION", "45")
 
-# 1. تحميل المقطع المطلوب فقط من يوتيوب
+# 1. تحميل المقطع المطلوب فقط من يوتيوب باستخدام الكوكيز
 print("Downloading clip...")
 subprocess.run([
     "yt-dlp",
+    "--cookies", "cookies.txt",
     "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
     "--download-sections", f"*{start_time}-inf",
     "-o", "raw.mp4",
@@ -29,7 +30,7 @@ print("Transcribing audio...")
 model = WhisperModel("small", device="cpu", compute_type="int8")
 segments, _ = model.transcribe("clip.mp4", language="ar", word_timestamps=True)
 
-# 3. إنشاء ملف ترجمة ASS (ستايل كلاود: أبيض + الكلمة المنطوقة بالأخضر)
+# 3. إنشاء ملف ترجمة ASS (أبيض + الكلمة المنطوقة بالأخضر)
 def fmt_time(seconds):
     h = int(seconds // 3600)
     m = int((seconds % 3600) // 60)
@@ -53,7 +54,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 events = []
 for segment in segments:
     words = [w for w in (segment.words or []) if w.word.strip()]
-    # تقسيم الكلام إلى مجموعات من 3 كلمات لتظهر بشكل مريح مثل الفيديو
     chunk_size = 3
     for i in range(0, len(words), chunk_size):
         chunk = words[i:i + chunk_size]
@@ -62,7 +62,6 @@ for segment in segments:
             for j, w in enumerate(chunk):
                 text = w.word.strip()
                 if j == idx:
-                    # تلوين الكلمة الحالية بالأخضر
                     parts.append(f"{{\\c&H0000E600&}}{text}{{\\c&H00FFFFFF&}}")
                 else:
                     parts.append(text)
