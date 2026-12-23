@@ -8,9 +8,9 @@ on:
         required: true
         type: string
       start_time:
-        description: 'وقت البداية (مثال: 00:01:20)'
+        description: 'وقت البداية (مثال: 00:02:06)'
         required: true
-        default: '00:00:00'
+        default: '00:02:06'
         type: string
       duration:
         description: 'مدة المقطع بالثواني'
@@ -36,6 +36,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core
           pip install yt-dlp faster-whisper
+
+      - name: Create cookies file
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          echo "$YT_COOKIES" > cookies.txt
 
       - name: Run script
         env:
